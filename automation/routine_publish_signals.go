@@ -1,4 +1,4 @@
-// Copyright 2022-2023 Searis AS
+// Copyright 2022-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -79,6 +79,12 @@ func (p PublishSignals) Do(ctx context.Context, cfg *Config) error {
 
 	items := make(map[string]views.ItemSave)
 	flush := func(integrationID string) error {
+		// API v1.2 rejects an empty itemsBySignal map, where v1.1 treated it
+		// as a no-op.
+		if len(items) == 0 {
+			return nil
+		}
+
 		logger.LogAttrs(ctx, slog.LevelInfo, "Publish signals", slog.Int("publish_count", publishCount))
 		logger.LogAttrs(ctx, slog.LevelDebug, "Publish parameters", slog.Group("params", slog.Any("itemBySignal", items)))
 
