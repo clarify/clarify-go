@@ -60,4 +60,11 @@ type PathError struct {
 type SelectionFormat struct {
 	DataAsArray         bool `json:"dataAsArray"`
 	GroupIncludedByType bool `json:"groupIncludedByType"`
+
+	// Fields added in API v1.2. UsePathErrors is part of the data format, and
+	// is returned by the data methods only. All are omitempty to retain the
+	// server-side defaults when unset.
+	FlattenResourceFields     bool `json:"flattenResourceFields,omitempty"`
+	IncludeResourceHashFields bool `json:"includeResourceHashFields,omitempty"`
+	UsePathErrors             bool `json:"usePathErrors,omitempty"`
 }

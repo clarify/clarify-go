@@ -1,4 +1,4 @@
-// Copyright 2022-2023 Searis AS
+// Copyright 2022-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -74,8 +74,16 @@ type ItemSaveAttributes struct {
 }
 
 // ItemRelationships describe the item relationships that's exposed by the API.
+// Signals is exposed by the admin select view only.
 type ItemRelationships struct {
-	CreatedBy    ToOne `json:"createdBy"`
-	UpdatedBy    ToOne `json:"updatedBy"`
-	Organization ToOne `json:"organization"`
+	Organization ToOne  `json:"organization"`
+	Signals      ToMany `json:"signals"`
+
+	// Deprecated: never populated by the API, and decodes to the zero value
+	// for all API versions.
+	CreatedBy ToOne `json:"createdBy"`
+
+	// Deprecated: never populated by the API, and decodes to the zero value
+	// for all API versions.
+	UpdatedBy ToOne `json:"updatedBy"`
 }
