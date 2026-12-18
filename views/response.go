@@ -1,4 +1,4 @@
-// Copyright 2022-2023 Searis AS
+// Copyright 2022-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -41,6 +41,18 @@ type Selection[D, I any] struct {
 type SelectionMeta struct {
 	Total  int             `json:"total"`
 	Format SelectionFormat `json:"format"`
+
+	// Issues and PathErrors are returned by the data methods only, and are
+	// mutually exclusive based on the UsePathErrors format value.
+	Issues     map[string][]string `json:"issues,omitempty"`
+	PathErrors []PathError         `json:"pathErrors,omitempty"`
+}
+
+// PathError describes one error for one request parameter path. Issues groups
+// several errors per path, while PathErrors lists each error separately.
+type PathError struct {
+	Path  string `json:"path"`
+	Error string `json:"error"`
 }
 
 // SelectionFormat contains configuration for how a resource selection is
@@ -48,4 +60,11 @@ type SelectionMeta struct {
 type SelectionFormat struct {
 	DataAsArray         bool `json:"dataAsArray"`
 	GroupIncludedByType bool `json:"groupIncludedByType"`
+
+	// Fields added in API v1.2. UsePathErrors is part of the data format, and
+	// is returned by the data methods only. All are omitempty to retain the
+	// server-side defaults when unset.
+	FlattenResourceFields     bool `json:"flattenResourceFields,omitempty"`
+	IncludeResourceHashFields bool `json:"includeResourceHashFields,omitempty"`
+	UsePathErrors             bool `json:"usePathErrors,omitempty"`
 }

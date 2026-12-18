@@ -1,4 +1,4 @@
-// Copyright 2022-2023 Searis AS
+// Copyright 2022-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -56,5 +56,25 @@ func TestItemSelectMarshalJSON(t *testing.T) {
 	}
 	if sha1 := item.Meta.AttributesHash.String(); sha1 != "" {
 		t.Errorf("Expectted item.Meta.AttributesHash is unchanged:\n got: %q\nwant: \"\"", sha1)
+	}
+}
+
+func TestItemRelationshipsDecode(t *testing.T) {
+	// The admin select view sends organization and signals. The clarify
+	// select view sends organization only.
+	const data = `{"organization":{"data":{"type":"organizations","id":"org1"}},` +
+		`"signals":{"meta":{"reverse":true,"omitted":true},"data":[]}}`
+
+	var rel views.ItemRelationships
+	decodeStrict(t, data, &rel)
+
+	if got, want := rel.Organization.Data.ID, "org1"; got != want {
+		t.Errorf("Unexpected organization ID:\n got: %q\nwant: %q", got, want)
+	}
+	if got, want := rel.Signals.Data, 0; len(got) != want {
+		t.Errorf("Unexpected signals length:\n got: %d\nwant: %d", len(got), want)
+	}
+	if _, ok := rel.Signals.Meta["reverse"]; !ok {
+		t.Errorf("Expected signals.meta to hold the reverse key")
 	}
 }
