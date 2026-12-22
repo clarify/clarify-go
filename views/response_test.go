@@ -89,13 +89,13 @@ func TestSelectionMetaDecode(t *testing.T) {
 
 	t.Run("path errors", test(testCase{
 		data: `{"total":1,"format":{"dataAsArray":false,"groupIncludedByType":false},` +
-			`"pathErrors":[{"path":"/items/0","error":"not found"},` +
-			`{"path":"/items/0","error":"id is not a valid XID"}]}`,
+			`"pathErrors":[{"path":"items.0","error":"not found"},` +
+			`{"path":"items.0","error":"id is not a valid XID"}]}`,
 		expect: views.SelectionMeta{
 			Total: 1,
 			PathErrors: []views.PathError{
-				{Path: "/items/0", Error: "not found"},
-				{Path: "/items/0", Error: "id is not a valid XID"},
+				{Path: "items.0", Error: "not found"},
+				{Path: "items.0", Error: "id is not a valid XID"},
 			},
 		},
 	}))
