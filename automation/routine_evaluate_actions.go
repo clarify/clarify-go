@@ -1,4 +1,4 @@
-// Copyright 2023-2024 Searis AS
+// Copyright 2023-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -68,8 +68,20 @@ func (e EvaluateActions) Do(ctx context.Context, cfg *Config) error {
 	logger := cfg.Logger()
 	client := cfg.Client()
 
-	var gte, lt time.Time
+	now := time.Now()
+	gte, lt := now.Add(-time.Hour), now
+	if e.TimeFunc != nil {
+		gte, lt = e.TimeFunc(now)
+	}
 	dataQuery := fields.Data().Where(fields.TimeRange(gte, lt))
+	switch {
+	case e.RollupBucket.Months() > 0:
+		dataQuery = dataQuery.RollupMonths(e.RollupBucket.Months())
+	case e.RollupBucket.Duration() > 0:
+		dataQuery = dataQuery.RollupDuration(e.RollupBucket.Duration(), time.Monday)
+	default:
+		dataQuery = dataQuery.RollupWindow()
+	}
 	if e.Evaluation.SeriesIn != nil {
 		dataQuery = dataQuery.Where(fields.SeriesIn(e.Evaluation.SeriesIn...))
 	}
