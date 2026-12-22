@@ -1,4 +1,4 @@
-// Copyright 2024 Searis AS
+// Copyright 2024-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -110,7 +110,7 @@ func saveSignals(ctx context.Context, client *clarify.Client, prefix string) (*c
 			},
 		},
 	}
-	result, err := client.SaveSignals(inputs).Do(ctx)
+	result, err := client.Integration().Signals.Save(inputs).Do(ctx)
 
 	return result, err
 }
