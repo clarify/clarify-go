@@ -1,4 +1,4 @@
-// Copyright 2022-2023 Searis AS
+// Copyright 2022-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -21,8 +21,11 @@ import (
 // Signal describe the select view for a signal.
 type Signal = Resource[SignalAttributes, SignalRelationships]
 
+// SignalInclude describe the resources that can be included when selecting
+// signals.
 type SignalInclude struct {
-	Items []Item `json:"items"`
+	Items        []Item        `json:"items"`
+	Integrations []Integration `json:"integrations,omitempty"`
 }
 
 // SignalSave describe the save view for a signal.
