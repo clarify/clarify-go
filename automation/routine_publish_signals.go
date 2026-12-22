@@ -79,8 +79,7 @@ func (p PublishSignals) Do(ctx context.Context, cfg *Config) error {
 
 	items := make(map[string]views.ItemSave)
 	flush := func(integrationID string) error {
-		// API v1.2 rejects an empty itemsBySignal map, where v1.1 treated it
-		// as a no-op.
+		// The server rejects an empty itemsBySignal map.
 		if len(items) == 0 {
 			return nil
 		}
@@ -89,7 +88,7 @@ func (p PublishSignals) Do(ctx context.Context, cfg *Config) error {
 		logger.LogAttrs(ctx, slog.LevelDebug, "Publish parameters", slog.Group("params", slog.Any("itemBySignal", items)))
 
 		if !dryRun {
-			result, err := client.Admin().PublishSignals(integrationID, items).Do(ctx)
+			result, err := client.Admin().Signals.Publish(integrationID, items).Do(ctx)
 			if err != nil {
 				if earlyOut {
 					return fmt.Errorf("publish signals: %w", err)
@@ -145,7 +144,7 @@ func (p PublishSignals) addItems(ctx context.Context, cfg *Config, dest map[stri
 	logger := cfg.Logger()
 	client := cfg.Client()
 
-	results, err := client.Admin().SelectSignals(integrationID, query).Include("item").Do(ctx)
+	results, err := client.Admin().Signals.Select(integrationID, query).Include("item").Do(ctx)
 	if err != nil {
 		return false, err
 	}

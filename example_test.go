@@ -1,4 +1,4 @@
-// Copyright 2022-2023 Searis AS
+// Copyright 2022-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -26,13 +26,13 @@ import (
 	"github.com/clarify/clarify-go/testdata"
 )
 
-func ExampleAdminNamespace_SelectSignals() {
+func ExampleAdminSignals_Select() {
 	const integrationID = "c8ktonqsahsmemfs7lv0"
 
 	// In this example we use a mock client; real code should instead initialize
 	// client using a clarify.Credentials instance.
 	h := mockRPCHandler{
-		"admin.selectsignals": {
+		"admin.signals.select": {
 			err:       nil,
 			rawResult: json.RawMessage(testdata.ResultSelectSignals),
 		},
@@ -41,7 +41,7 @@ func ExampleAdminNamespace_SelectSignals() {
 
 	ctx := context.Background()
 
-	res, err := c.Admin().SelectSignals(integrationID,
+	res, err := c.Admin().Signals.Select(integrationID,
 		fields.Query().Where(
 			fields.CompareField("id", fields.In("c8keagasahsp3cpvma20", "c8l8bc2sahsgjg5cckcg")),
 		).Limit(1),

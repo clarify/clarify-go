@@ -24,19 +24,28 @@ import (
 )
 
 const (
-	apiVersion             = "1.1"
+	apiVersion             = "1.2"
 	apiVersionExperimental = "1.2alpha1"
 
 	paramCalculations   jsonrpc.ParamName = "calculations"
+	paramCreateOnly     jsonrpc.ParamName = "createOnly"
 	paramData           jsonrpc.ParamName = "data"
+	paramDryRun         jsonrpc.ParamName = "dryRun"
 	paramFormat         jsonrpc.ParamName = "format"
 	paramIntegration    jsonrpc.ParamName = "integration"
+	paramItem           jsonrpc.ParamName = "item"
 	paramItems          jsonrpc.ParamName = "items"
 	paramGroups         jsonrpc.ParamName = "groups"
 	paramItemsBySignal  jsonrpc.ParamName = "itemsBySignal"
 	paramQuery          jsonrpc.ParamName = "query"
 	paramSignalsByInput jsonrpc.ParamName = "signalsByInput"
 )
+
+// paramSelectFormat is the only format that the select results can decode.
+var paramSelectFormat = paramFormat.Value(views.SelectionFormat{
+	DataAsArray:         true,
+	GroupIncludedByType: true,
+})
 
 // Client allows calling JSON RPC methods against Clarify.
 type Client struct {
@@ -46,7 +55,12 @@ type Client struct {
 // NewClient can be used to initialize an integration client from a
 // jsonrpc.Handler implementation.
 func NewClient(integration string, h jsonrpc.Handler) *Client {
-	return &Client{ns: IntegrationNamespace{integration: integration, h: h}}
+	return &Client{ns: IntegrationNamespace{
+		Signals: IntegrationSignals{integration: integration, h: h},
+
+		integration: integration,
+		h:           h,
+	}}
 }
 
 // Insert returns a new request for inserting data to clarify. When referencing
@@ -56,17 +70,6 @@ func NewClient(integration string, h jsonrpc.Handler) *Client {
 // c.Insert(data) is a short-hand for c.Integration().Insert(data).
 func (c Client) Insert(data views.DataFrame) InsertRequest {
 	return c.ns.Insert(data)
-}
-
-// SaveSignals returns a new request for updating signal meta-data in Clarify.
-// When referencing input IDs that don't exist for the current integration, new
-// signals are created automatically on demand.
-//
-// c.SaveSignals(inputs) si a short-hand for:
-//
-//	c.Integration().SaveSignals(inputs)
-func (c Client) SaveSignals(inputs map[string]views.SignalSave) SaveSignalRequest {
-	return c.ns.SaveSignals(inputs)
 }
 
 // Integration return a handler for initializing methods that require access to
@@ -83,7 +86,13 @@ func (c Client) Integration() IntegrationNamespace {
 // Access to the admin namespace must be explicitly granted per integration in
 // the Clarify admin panel. Do not grant excessive permissions.
 func (c Client) Admin() AdminNamespace {
-	return AdminNamespace{h: c.ns.h}
+	return AdminNamespace{
+		Integrations: AdminIntegrations{h: c.ns.h},
+		Items:        AdminItems{h: c.ns.h},
+		Signals:      AdminSignals{h: c.ns.h},
+
+		h: c.ns.h,
+	}
 }
 
 // Clarify return a handler for initializing methods that require access to
@@ -92,23 +101,42 @@ func (c Client) Admin() AdminNamespace {
 // Access to the clarify namespace must be explicitly granted per integration in
 // the Clarify admin panel.  Do not grant excessive permissions.
 func (c Client) Clarify() ClarifyNamespace {
-	return ClarifyNamespace{h: c.ns.h}
+	return ClarifyNamespace{
+		Items: ClarifyItems{h: c.ns.h},
+
+		h: c.ns.h,
+	}
 }
 
+// IntegrationNamespace gives access to the methods in the integration
+// namespace.
 type IntegrationNamespace struct {
-	integration string
+	// Signals gives access to the integration.signals methods.
+	Signals IntegrationSignals
 
-	h jsonrpc.Handler
+	integration string
+	h           jsonrpc.Handler
 }
 
 // Insert returns a new request for inserting data to clarify. When referencing
 // input IDs that don't exist for the current integration, new signals are
 // created automatically on demand.
 func (ns IntegrationNamespace) Insert(data views.DataFrame) InsertRequest {
-	return methodInsert.NewRequest(ns.h, paramIntegration.Value(ns.integration), paramData.Value(data))
+	return InsertRequest{
+		parent: methodInsert.NewRequest(ns.h, paramIntegration.Value(ns.integration), paramData.Value(data)),
+	}
 }
 
-type InsertRequest = request.Request[InsertResult]
+// InsertRequest describe an initialized integration.insert RPC request with
+// access to a request handler.
+type InsertRequest struct {
+	parent request.Request[InsertResult]
+}
+
+// Do performs the request against the server and returns the result.
+func (req InsertRequest) Do(ctx context.Context) (*InsertResult, error) {
+	return req.parent.Do(ctx)
+}
 
 // InsertResult holds the result of an Insert operation.
 type InsertResult struct {
@@ -120,124 +148,378 @@ var methodInsert = request.Method[InsertResult]{
 	Method:     "integration.insert",
 }
 
-// SaveSignals returns a new request for updating signal meta-data in Clarify.
-// When referencing input IDs that don't exist for the current integration, new
-// signals are created automatically on demand.
-func (ns IntegrationNamespace) SaveSignals(inputs map[string]views.SignalSave) SaveSignalRequest {
-	return methodSaveSignals.NewRequest(ns.h,
-		paramIntegration.Value(ns.integration),
-		paramSignalsByInput.Value(inputs),
-	)
+// IntegrationSignals gives access to the integration.signals methods.
+type IntegrationSignals struct {
+	integration string
+	h           jsonrpc.Handler
 }
 
-type (
-	// SaveSignalRequest describe an initialized integration.saveSignals RPC
-	// request with access to a request handler.
-	SaveSignalRequest = request.Request[SaveSignalsResult]
-
-	// SaveSignalsResults describe the result format for a SaveSignalRequest.
-	SaveSignalsResult struct {
-		SignalsByInput map[string]views.SaveSummary `json:"signalsByInput"`
+// Save returns a new request for updating signal meta-data in Clarify. When
+// referencing input IDs that don't exist for the current integration, new
+// signals are created automatically on demand.
+//
+// The server returns an error if inputs is empty.
+func (r IntegrationSignals) Save(inputs map[string]views.SignalSave) SaveSignalRequest {
+	return SaveSignalRequest{
+		parent: methodSaveSignals.NewRequest(r.h,
+			paramIntegration.Value(r.integration),
+			paramSignalsByInput.Value(inputs),
+		),
 	}
-)
+}
+
+// SaveSignalRequest describe an initialized integration.signals.save RPC
+// request with access to a request handler.
+type SaveSignalRequest struct {
+	parent request.Request[SaveSignalsResult]
+}
+
+// CreateOnly returns a request that leaves existing signals unchanged when
+// enabled.
+func (req SaveSignalRequest) CreateOnly(enabled bool) SaveSignalRequest {
+	req.parent = req.parent.With(paramCreateOnly.Value(enabled))
+	return req
+}
+
+// DryRun returns a request that reports the result without saving any changes
+// when enabled.
+func (req SaveSignalRequest) DryRun(enabled bool) SaveSignalRequest {
+	req.parent = req.parent.With(paramDryRun.Value(enabled))
+	return req
+}
+
+// Do performs the request against the server and returns the result.
+func (req SaveSignalRequest) Do(ctx context.Context) (*SaveSignalsResult, error) {
+	return req.parent.Do(ctx)
+}
+
+// SaveSignalsResult describe the result format for a SaveSignalRequest.
+type SaveSignalsResult struct {
+	SignalsByInput map[string]views.SaveSummary `json:"signalsByInput"`
+}
 
 var methodSaveSignals = request.Method[SaveSignalsResult]{
 	APIVersion: apiVersion,
-	Method:     "integration.saveSignals",
+	Method:     "integration.signals.save",
 }
 
+// AdminNamespace gives access to the methods in the admin namespace.
 type AdminNamespace struct {
+	// Integrations gives access to the admin.integrations methods.
+	Integrations AdminIntegrations
+
+	// Items gives access to the admin.items methods.
+	Items AdminItems
+
+	// Signals gives access to the admin.signals methods.
+	Signals AdminSignals
+
 	h jsonrpc.Handler
 }
 
+// Handler returns the request handler for the namespace.
 func (ns AdminNamespace) Handler() jsonrpc.Handler {
 	return ns.h
 }
 
-// SelectSignals returns a new request for querying signals and related
-// resources.
-func (ns AdminNamespace) SelectSignals(integration string, q fields.ResourceQuery) SelectSignalsRequest {
-	return methodSelectSignals.NewRequest(ns.h,
-		paramIntegration.Value(integration),
-		paramQuery.Value(q),
-		paramFormat.Value(views.SelectionFormat{
-			DataAsArray:         true,
-			GroupIncludedByType: true,
-		}),
-	)
-}
-
-type (
-	// SelectSignalsRequest describe an initialized admin.selectSignals RPC
-	// request with access to a request handler.
-	SelectSignalsRequest = request.Relational[SelectSignalsResult]
-
-	// SelectSignalsResult describe the result format for a
-	// SelectSignalsRequest.
-	SelectSignalsResult = views.Selection[[]views.Signal, views.SignalInclude]
-)
-
-var methodSelectSignals = request.RelationalMethod[SelectSignalsResult]{
-	APIVersion: apiVersion,
-	Method:     "admin.selectSignals",
-}
-
-// PublishSignals returns a new request for publishing signals as items.
-func (ns AdminNamespace) PublishSignals(integration string, itemsBySignal map[string]views.ItemSave) PublishSignalsRequest {
-	return methodPublishSignals.NewRequest(ns.h,
-		paramIntegration.Value(integration),
-		paramItemsBySignal.Value(itemsBySignal),
-	)
-}
-
-type (
-	// PublishSignalsRequest describe an initialized admin.publishSignal RPC
-	// request with access to a request handler.
-	PublishSignalsRequest = request.Request[PublishSignalsResult]
-
-	// PublishSignalsResult describe the result format for a
-	// PublishSignalsRequest.
-	PublishSignalsResult struct {
-		ItemsBySignals map[string]views.SaveSummary `json:"itemsBySignal"`
-	}
-)
-
-var methodPublishSignals = request.Method[PublishSignalsResult]{
-	APIVersion: apiVersion,
-	Method:     "admin.publishSignals",
-}
-
-type ClarifyNamespace struct {
+// AdminSignals gives access to the admin.signals methods.
+type AdminSignals struct {
 	h jsonrpc.Handler
 }
 
+// Select returns a new request for querying signals and related resources. The
+// relationships that can be included are "item" and "integration".
+func (r AdminSignals) Select(integration string, q fields.ResourceQuery) SelectSignalsRequest {
+	return SelectSignalsRequest{
+		parent: methodSelectSignals.NewRequest(r.h,
+			paramIntegration.Value(integration),
+			paramQuery.Value(q),
+			paramSelectFormat,
+		),
+	}
+}
+
+// SelectSignalsRequest describe an initialized admin.signals.select RPC request
+// with access to a request handler.
+type SelectSignalsRequest struct {
+	parent request.Relational[SelectSignalsResult]
+}
+
+// Include returns a request that appends the named relationships to the
+// request include list.
+func (req SelectSignalsRequest) Include(relationships ...string) SelectSignalsRequest {
+	req.parent = req.parent.Include(relationships...)
+	return req
+}
+
+// Do performs the request against the server and returns the result.
+func (req SelectSignalsRequest) Do(ctx context.Context) (*SelectSignalsResult, error) {
+	return req.parent.Do(ctx)
+}
+
+// SelectSignalsResult describe the result format for a SelectSignalsRequest.
+type SelectSignalsResult = views.Selection[[]views.Signal, views.SignalInclude]
+
+var methodSelectSignals = request.RelationalMethod[SelectSignalsResult]{
+	APIVersion: apiVersion,
+	Method:     "admin.signals.select",
+}
+
+// Publish returns a new request for publishing signals as items.
+//
+// The server returns an error if itemsBySignal is empty.
+func (r AdminSignals) Publish(integration string, itemsBySignal map[string]views.ItemSave) PublishSignalsRequest {
+	return PublishSignalsRequest{
+		parent: methodPublishSignals.NewRequest(r.h,
+			paramIntegration.Value(integration),
+			paramItemsBySignal.Value(itemsBySignal),
+		),
+	}
+}
+
+// PublishSignalsRequest describe an initialized admin.signals.publish RPC
+// request with access to a request handler.
+type PublishSignalsRequest struct {
+	parent request.Request[PublishSignalsResult]
+}
+
+// CreateOnly returns a request that leaves signals that are already published
+// unchanged when enabled.
+func (req PublishSignalsRequest) CreateOnly(enabled bool) PublishSignalsRequest {
+	req.parent = req.parent.With(paramCreateOnly.Value(enabled))
+	return req
+}
+
+// DryRun returns a request that reports the result without saving any changes
+// when enabled.
+func (req PublishSignalsRequest) DryRun(enabled bool) PublishSignalsRequest {
+	req.parent = req.parent.With(paramDryRun.Value(enabled))
+	return req
+}
+
+// Do performs the request against the server and returns the result.
+func (req PublishSignalsRequest) Do(ctx context.Context) (*PublishSignalsResult, error) {
+	return req.parent.Do(ctx)
+}
+
+// PublishSignalsResult describe the result format for a PublishSignalsRequest.
+type PublishSignalsResult struct {
+	ItemsBySignals map[string]views.SaveSummary `json:"itemsBySignal"`
+}
+
+var methodPublishSignals = request.Method[PublishSignalsResult]{
+	APIVersion: apiVersion,
+	Method:     "admin.signals.publish",
+}
+
+// Connect returns a new request for connecting signals that match the query to
+// an existing item from the same integration. The result holds the connected
+// signals.
+//
+// The query limit applies. A query without a filter matches any signal in the
+// integration. The server returns an error if one of the signals is connected
+// to a different item.
+func (r AdminSignals) Connect(integration, item string, q fields.ResourceQuery) ConnectSignalsRequest {
+	return ConnectSignalsRequest{
+		parent: methodConnectSignals.NewRequest(r.h,
+			paramIntegration.Value(integration),
+			paramItem.Value(item),
+			paramQuery.Value(q),
+			paramSelectFormat,
+		),
+	}
+}
+
+// ConnectSignalsRequest describe an initialized admin.signals.connect RPC
+// request with access to a request handler.
+type ConnectSignalsRequest struct {
+	parent request.Relational[ConnectSignalsResult]
+}
+
+// Include returns a request that appends the named relationships to the
+// request include list.
+func (req ConnectSignalsRequest) Include(relationships ...string) ConnectSignalsRequest {
+	req.parent = req.parent.Include(relationships...)
+	return req
+}
+
+// DryRun returns a request that reports the result without saving any changes
+// when enabled.
+func (req ConnectSignalsRequest) DryRun(enabled bool) ConnectSignalsRequest {
+	req.parent = req.parent.With(paramDryRun.Value(enabled))
+	return req
+}
+
+// Do performs the request against the server and returns the result.
+func (req ConnectSignalsRequest) Do(ctx context.Context) (*ConnectSignalsResult, error) {
+	return req.parent.Do(ctx)
+}
+
+// ConnectSignalsResult describe the result format for a ConnectSignalsRequest.
+type ConnectSignalsResult = views.Selection[[]views.Signal, views.SignalInclude]
+
+var methodConnectSignals = request.RelationalMethod[ConnectSignalsResult]{
+	APIVersion: apiVersion,
+	Method:     "admin.signals.connect",
+}
+
+// Disconnect returns a new request for disconnecting signals that match the
+// query from their items. The result holds the disconnected signals.
+//
+// The query limit applies. A query without a filter matches any signal in the
+// integration.
+func (r AdminSignals) Disconnect(integration string, q fields.ResourceQuery) DisconnectSignalsRequest {
+	return DisconnectSignalsRequest{
+		parent: methodDisconnectSignals.NewRequest(r.h,
+			paramIntegration.Value(integration),
+			paramQuery.Value(q),
+			paramSelectFormat,
+		),
+	}
+}
+
+// DisconnectSignalsRequest describe an initialized admin.signals.disconnect RPC
+// request with access to a request handler.
+type DisconnectSignalsRequest struct {
+	parent request.Relational[DisconnectSignalsResult]
+}
+
+// Include returns a request that appends the named relationships to the
+// request include list.
+func (req DisconnectSignalsRequest) Include(relationships ...string) DisconnectSignalsRequest {
+	req.parent = req.parent.Include(relationships...)
+	return req
+}
+
+// DryRun returns a request that reports the result without saving any changes
+// when enabled.
+func (req DisconnectSignalsRequest) DryRun(enabled bool) DisconnectSignalsRequest {
+	req.parent = req.parent.With(paramDryRun.Value(enabled))
+	return req
+}
+
+// Do performs the request against the server and returns the result.
+func (req DisconnectSignalsRequest) Do(ctx context.Context) (*DisconnectSignalsResult, error) {
+	return req.parent.Do(ctx)
+}
+
+// DisconnectSignalsResult describe the result format for a
+// DisconnectSignalsRequest.
+type DisconnectSignalsResult = views.Selection[[]views.Signal, views.SignalInclude]
+
+var methodDisconnectSignals = request.RelationalMethod[DisconnectSignalsResult]{
+	APIVersion: apiVersion,
+	Method:     "admin.signals.disconnect",
+}
+
+// AdminItems gives access to the admin.items methods.
+type AdminItems struct {
+	h jsonrpc.Handler
+}
+
+// Select returns a new request for querying items and related resources. The
+// relationships that can be included are "signals" and "organization".
+func (r AdminItems) Select(q fields.ResourceQuery) SelectItemsRequest {
+	return SelectItemsRequest{
+		parent: methodAdminSelectItems.NewRequest(r.h, paramQuery.Value(q), paramSelectFormat),
+	}
+}
+
+var methodAdminSelectItems = request.RelationalMethod[SelectItemsResult]{
+	APIVersion: apiVersion,
+	Method:     "admin.items.select",
+}
+
+// AdminIntegrations gives access to the admin.integrations methods.
+type AdminIntegrations struct {
+	h jsonrpc.Handler
+}
+
+// Select returns a new request for querying integrations and related resources.
+// The relationships that can be included are "signals" and "organization".
+func (r AdminIntegrations) Select(q fields.ResourceQuery) SelectIntegrationsRequest {
+	return SelectIntegrationsRequest{
+		parent: methodSelectIntegrations.NewRequest(r.h, paramQuery.Value(q), paramSelectFormat),
+	}
+}
+
+// SelectIntegrationsRequest describe an initialized admin.integrations.select
+// RPC request with access to a request handler.
+type SelectIntegrationsRequest struct {
+	parent request.Relational[SelectIntegrationsResult]
+}
+
+// Include returns a request that appends the named relationships to the
+// request include list.
+func (req SelectIntegrationsRequest) Include(relationships ...string) SelectIntegrationsRequest {
+	req.parent = req.parent.Include(relationships...)
+	return req
+}
+
+// Do performs the request against the server and returns the result.
+func (req SelectIntegrationsRequest) Do(ctx context.Context) (*SelectIntegrationsResult, error) {
+	return req.parent.Do(ctx)
+}
+
+// SelectIntegrationsResult describe the result format for a
+// SelectIntegrationsRequest.
+type SelectIntegrationsResult = views.Selection[[]views.Integration, views.IntegrationInclude]
+
+var methodSelectIntegrations = request.RelationalMethod[SelectIntegrationsResult]{
+	APIVersion: apiVersion,
+	Method:     "admin.integrations.select",
+}
+
+// ClarifyNamespace gives access to the methods in the clarify namespace.
+type ClarifyNamespace struct {
+	// Items gives access to the clarify.items methods.
+	Items ClarifyItems
+
+	h jsonrpc.Handler
+}
+
+// Handler returns the request handler for the namespace.
 func (ns ClarifyNamespace) Handler() jsonrpc.Handler {
 	return ns.h
 }
 
-// SelectItems returns a request for querying items.
-func (ns ClarifyNamespace) SelectItems(q fields.ResourceQuery) SelectItemsRequest {
-	return methodSelectItems.NewRequest(ns.h,
-		paramQuery.Value(q),
-		paramFormat.Value(views.SelectionFormat{
-			DataAsArray:         true,
-			GroupIncludedByType: true,
-		}),
-	)
+// ClarifyItems gives access to the clarify.items methods.
+type ClarifyItems struct {
+	h jsonrpc.Handler
 }
 
-type (
-	// SelectItemsRequest describe an initialized clarify.selectItems RPC
-	// request with access to a request handler.
-	SelectItemsRequest = request.Relational[SelectItemsResult]
+// Select returns a new request for querying items and related resources. The
+// only relationship that can be included is "organization".
+func (r ClarifyItems) Select(q fields.ResourceQuery) SelectItemsRequest {
+	return SelectItemsRequest{
+		parent: methodSelectItems.NewRequest(r.h, paramQuery.Value(q), paramSelectFormat),
+	}
+}
 
-	// SelectItemsResult describe the result format for a SelectItemsRequest.
-	SelectItemsResult = views.Selection[[]views.Item, views.ItemInclude]
-)
+// SelectItemsRequest describe an initialized clarify.items.select or
+// admin.items.select RPC request with access to a request handler.
+type SelectItemsRequest struct {
+	parent request.Relational[SelectItemsResult]
+}
+
+// Include returns a request that appends the named relationships to the
+// request include list.
+func (req SelectItemsRequest) Include(relationships ...string) SelectItemsRequest {
+	req.parent = req.parent.Include(relationships...)
+	return req
+}
+
+// Do performs the request against the server and returns the result.
+func (req SelectItemsRequest) Do(ctx context.Context) (*SelectItemsResult, error) {
+	return req.parent.Do(ctx)
+}
+
+// SelectItemsResult describe the result format for a SelectItemsRequest.
+type SelectItemsResult = views.Selection[[]views.Item, views.ItemInclude]
 
 var methodSelectItems = request.RelationalMethod[SelectItemsResult]{
 	APIVersion: apiVersion,
-	Method:     "clarify.selectItems",
+	Method:     "clarify.items.select",
 }
 
 // DataFrame returns a new request from retrieving raw or aggregated data from

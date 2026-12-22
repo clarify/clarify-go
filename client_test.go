@@ -129,3 +129,209 @@ func TestEvaluateInclude(t *testing.T) {
 	t.Run("default format", test(req))
 	t.Run("custom format", test(req.Format(views.SelectionFormat{DataAsArray: true})))
 }
+
+// recordHandler records the last request, and returns an empty result.
+type recordHandler struct {
+	req jsonrpc.Request
+}
+
+func (h *recordHandler) Do(ctx context.Context, req jsonrpc.Request, result any) error {
+	h.req = req
+	return nil
+}
+
+func TestRequests(t *testing.T) {
+	const (
+		arrayFormat = `"format":{"dataAsArray":true,"groupIncludedByType":true}`
+		query       = `"query":{"filter":{},"limit":10,"skip":0,"total":false}`
+	)
+	ctx := context.Background()
+	q := fields.Query().Limit(10)
+	signals := map[string]views.SignalSave{}
+	items := map[string]views.ItemSave{}
+
+	type testCase struct {
+		method string
+		params string
+		// do holds one function per name for the same request.
+		do map[string]func(c *clarify.Client) error
+	}
+
+	test := func(tc testCase) func(t *testing.T) {
+		return func(t *testing.T) {
+			var want map[string]any
+			if err := json.Unmarshal([]byte(tc.params), &want); err != nil {
+				t.Fatalf("Bad test case: %v", err)
+			}
+			for name, do := range tc.do {
+				var h recordHandler
+				if err := do(clarify.NewClient("c1", &h)); err != nil {
+					t.Errorf("%s returns an error: %v", name, err)
+				}
+				if h.req.Method != tc.method {
+					t.Errorf("%s: unexpected method:\n got: %s\nwant: %s", name, h.req.Method, tc.method)
+				}
+				if got, want := h.req.APIVersion, "1.2"; got != want {
+					t.Errorf("%s: unexpected API version:\n got: %s\nwant: %s", name, got, want)
+				}
+				data, err := json.Marshal(h.req.Params)
+				if err != nil {
+					t.Fatalf("%s: json.Marshal returns an error: %v", name, err)
+				}
+				var got map[string]any
+				if err := json.Unmarshal(data, &got); err != nil {
+					t.Fatalf("%s: json.Unmarshal returns an error: %v", name, err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("%s: unexpected params:\n got: %s\nwant: %s", name, data, tc.params)
+				}
+			}
+		}
+	}
+
+	t.Run("insert", test(testCase{
+		method: "integration.insert",
+		params: `{"integration":"c1","data":{"times":[],"series":{}}}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Insert": func(c *clarify.Client) error {
+				_, err := c.Insert(views.DataFrame{}).Do(ctx)
+				return err
+			},
+			"Integration.Insert": func(c *clarify.Client) error {
+				_, err := c.Integration().Insert(views.DataFrame{}).Do(ctx)
+				return err
+			},
+		},
+	}))
+	t.Run("save signals", test(testCase{
+		method: "integration.signals.save",
+		params: `{"integration":"c1","signalsByInput":{}}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Integration.Signals.Save": func(c *clarify.Client) error {
+				_, err := c.Integration().Signals.Save(signals).Do(ctx)
+				return err
+			},
+			"SaveSignals": func(c *clarify.Client) error {
+				_, err := c.SaveSignals(signals).Do(ctx)
+				return err
+			},
+			"Integration.SaveSignals": func(c *clarify.Client) error {
+				_, err := c.Integration().SaveSignals(signals).Do(ctx)
+				return err
+			},
+		},
+	}))
+	t.Run("save signals with options", test(testCase{
+		method: "integration.signals.save",
+		params: `{"integration":"c1","signalsByInput":{},"createOnly":true,"dryRun":true}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Integration.Signals.Save": func(c *clarify.Client) error {
+				_, err := c.Integration().Signals.Save(signals).CreateOnly(true).DryRun(true).Do(ctx)
+				return err
+			},
+		},
+	}))
+	t.Run("select signals", test(testCase{
+		method: "admin.signals.select",
+		params: `{"integration":"c2","include":["item"],` + query + `,` + arrayFormat + `}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Admin.Signals.Select": func(c *clarify.Client) error {
+				_, err := c.Admin().Signals.Select("c2", q).Include("item").Do(ctx)
+				return err
+			},
+			"Admin.SelectSignals": func(c *clarify.Client) error {
+				_, err := c.Admin().SelectSignals("c2", q).Include("item").Do(ctx)
+				return err
+			},
+		},
+	}))
+	t.Run("publish signals", test(testCase{
+		method: "admin.signals.publish",
+		params: `{"integration":"c2","itemsBySignal":{}}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Admin.Signals.Publish": func(c *clarify.Client) error {
+				_, err := c.Admin().Signals.Publish("c2", items).Do(ctx)
+				return err
+			},
+			"Admin.PublishSignals": func(c *clarify.Client) error {
+				_, err := c.Admin().PublishSignals("c2", items).Do(ctx)
+				return err
+			},
+		},
+	}))
+	t.Run("publish signals with options", test(testCase{
+		method: "admin.signals.publish",
+		params: `{"integration":"c2","itemsBySignal":{},"createOnly":true,"dryRun":true}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Admin.Signals.Publish": func(c *clarify.Client) error {
+				_, err := c.Admin().Signals.Publish("c2", items).CreateOnly(true).DryRun(true).Do(ctx)
+				return err
+			},
+		},
+	}))
+	t.Run("connect signals", test(testCase{
+		method: "admin.signals.connect",
+		params: `{"integration":"c2","item":"i1","include":["item"],"dryRun":true,` + query + `,` + arrayFormat + `}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Admin.Signals.Connect": func(c *clarify.Client) error {
+				_, err := c.Admin().Signals.Connect("c2", "i1", q).Include("item").DryRun(true).Do(ctx)
+				return err
+			},
+		},
+	}))
+	t.Run("disconnect signals", test(testCase{
+		method: "admin.signals.disconnect",
+		params: `{"integration":"c2","include":["item"],"dryRun":true,` + query + `,` + arrayFormat + `}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Admin.Signals.Disconnect": func(c *clarify.Client) error {
+				_, err := c.Admin().Signals.Disconnect("c2", q).Include("item").DryRun(true).Do(ctx)
+				return err
+			},
+		},
+	}))
+	t.Run("select admin items", test(testCase{
+		method: "admin.items.select",
+		params: `{"include":["signals"],` + query + `,` + arrayFormat + `}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Admin.Items.Select": func(c *clarify.Client) error {
+				_, err := c.Admin().Items.Select(q).Include("signals").Do(ctx)
+				return err
+			},
+		},
+	}))
+	t.Run("select integrations", test(testCase{
+		method: "admin.integrations.select",
+		params: `{"include":["signals"],` + query + `,` + arrayFormat + `}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Admin.Integrations.Select": func(c *clarify.Client) error {
+				_, err := c.Admin().Integrations.Select(q).Include("signals").Do(ctx)
+				return err
+			},
+		},
+	}))
+	t.Run("select items", test(testCase{
+		method: "clarify.items.select",
+		params: `{"include":["organization"],` + query + `,` + arrayFormat + `}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Clarify.Items.Select": func(c *clarify.Client) error {
+				_, err := c.Clarify().Items.Select(q).Include("organization").Do(ctx)
+				return err
+			},
+			"Clarify.SelectItems": func(c *clarify.Client) error {
+				_, err := c.Clarify().SelectItems(q).Include("organization").Do(ctx)
+				return err
+			},
+		},
+	}))
+	t.Run("data frame", test(testCase{
+		method: "clarify.dataFrame",
+		params: `{"include":["item"],` + query + `,"data":{"filter":{"series":{},"times":` +
+			`{"$gte":"0001-01-01T00:00:00Z","$lt":"0001-01-01T00:00:00Z"}}},"format":{"dataAsArray":false,"groupIncludedByType":true}}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Clarify.DataFrame": func(c *clarify.Client) error {
+				_, err := c.Clarify().DataFrame(q, fields.Data()).Include("item").Do(ctx)
+				return err
+			},
+		},
+	}))
+}
