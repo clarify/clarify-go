@@ -1,4 +1,4 @@
-// Copyright 2022-2023 Searis AS
+// Copyright 2022-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -47,6 +47,11 @@ const (
 	ErrBadCredentials strError = "bad credentials"
 	ErrBadResponse    strError = "bad response"
 	ErrBadRequest     strError = "bad request"
+
+	// ErrPartialResult is returned together with a result when the server failed
+	// to resolve some of the requested data. Use errors.As with PathErrors to
+	// get the details.
+	ErrPartialResult strError = "partial result"
 )
 
 type strError string
@@ -72,7 +77,7 @@ func joinErrors(err, next error, sep string) error {
 	case next == nil:
 		return err
 	default:
-		return joinError{
+		return &joinError{
 			err:  err,
 			next: next,
 			sep:  sep,

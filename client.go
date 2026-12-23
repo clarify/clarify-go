@@ -1,4 +1,4 @@
-// Copyright 2022-2025 Searis AS
+// Copyright 2022-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -247,19 +247,57 @@ var methodSelectItems = request.RelationalMethod[SelectItemsResult]{
 // histogram aggregation in seconds (duration spent in each state per bucket)
 // for enum items.
 func (ns ClarifyNamespace) DataFrame(items fields.ResourceQuery, data fields.DataQuery) DataFrameRequest {
-	return methodDataFrame.NewRequest(ns.h,
-		paramQuery.Value(items),
-		paramData.Value(data),
-		paramFormat.Value(views.SelectionFormat{
-			GroupIncludedByType: true,
-		}),
-	)
+	return DataFrameRequest{
+		parent: methodDataFrame.NewRequest(ns.h,
+			paramQuery.Value(items),
+			paramData.Value(data),
+			paramFormat.Value(views.SelectionFormat{
+				GroupIncludedByType: true,
+			}),
+		),
+	}
 }
 
-type (
-	DataFrameRequest = request.Relational[DataFrameResult]
-	DataFrameResult  = views.Selection[views.DataFrame, views.DataFrameInclude]
-)
+// DataFrameRequest describe an initialized clarify.dataFrame RPC request with
+// access to a request handler.
+type DataFrameRequest struct {
+	parent request.Relational[DataFrameResult]
+}
+
+// Include returns a request that appends the named relationships to the
+// request include list.
+func (req DataFrameRequest) Include(relationships ...string) DataFrameRequest {
+	req.parent = req.parent.Include(relationships...)
+	return req
+}
+
+// Do performs the request against the server and returns the result. If the
+// server reports issues, the partial result is returned together with an
+// ErrPartialResult error.
+func (req DataFrameRequest) Do(ctx context.Context) (*DataFrameResult, error) {
+	return checkIssues(req.parent.Do(ctx))
+}
+
+// DataFrameResult describe the result format for a DataFrameRequest.
+type DataFrameResult = views.Selection[views.DataFrame, views.DataFrameInclude]
+
+// checkIssues returns an error if the result meta contains issues.
+func checkIssues(res *DataFrameResult, err error) (*DataFrameResult, error) {
+	if err != nil {
+		return nil, err
+	}
+	issues := PathErrors(res.Meta.Issues)
+	if len(res.Meta.PathErrors) > 0 {
+		issues = make(PathErrors)
+		for _, pe := range res.Meta.PathErrors {
+			issues[pe.Path] = append(issues[pe.Path], pe.Error)
+		}
+	}
+	if len(issues) > 0 {
+		return res, joinErrors(ErrPartialResult, issues, ": ")
+	}
+	return res, nil
+}
 
 var methodDataFrame = request.RelationalMethod[DataFrameResult]{
 	APIVersion: apiVersion,
@@ -313,16 +351,25 @@ func (er EvaluateRequest) Format(format views.SelectionFormat) EvaluateRequest {
 	return er
 }
 
+// Do performs the request against the server and returns the result. If the
+// server reports issues, the partial result is returned together with an
+// ErrPartialResult error.
 func (er EvaluateRequest) Do(ctx context.Context) (*EvaluateResult, error) {
+	// EvaluateResult can only decode this format.
+	format := er.format
+	format.DataAsArray = false
+	format.GroupIncludedByType = true
+	format.FlattenResourceFields = false
+
 	r := methodEvaluate.NewRequest(er.h,
 		paramData.Value(er.data),
 		paramItems.Value(er.items),
 		paramGroups.Value(er.groups),
 		paramCalculations.Value(er.calculations),
-		paramFormat.Value(er.format)).
+		paramFormat.Value(format)).
 		Include(er.relationships...)
 
-	return r.Do(ctx)
+	return checkIssues(r.Do(ctx))
 }
 
 // EvaluateRequest describe an initialized clarify.evaluate RPC request with

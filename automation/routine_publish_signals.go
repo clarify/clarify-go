@@ -110,6 +110,8 @@ func (p PublishSignals) Do(ctx context.Context, cfg *Config) error {
 	}
 
 	for _, id := range p.Integrations {
+		// Start on the first page for each integration.
+		query := query
 		more := true
 		for more {
 			if err := ctx.Err(); err != nil {
