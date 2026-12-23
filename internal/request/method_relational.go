@@ -1,4 +1,4 @@
-// Copyright 2023-2024 Searis AS
+// Copyright 2023-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -57,6 +57,13 @@ func (req Relational[R]) Include(relationships ...string) Relational[R] {
 	include = append(include, req.include...)
 	include = append(include, relationships...)
 	req.include = include
+	return req
+}
+
+// With returns a request that includes the additional parameters. A parameter
+// replaces earlier parameters with the same name.
+func (req Relational[R]) With(params ...jsonrpc.Param) Relational[R] {
+	req.parent = req.parent.With(params...)
 	return req
 }
 

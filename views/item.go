@@ -21,7 +21,12 @@ import (
 // Item describe the select view for an item.
 type Item = Resource[ItemAttributes, ItemRelationships]
 
-type ItemInclude struct{}
+// ItemInclude describe the resources that can be included when selecting items.
+// Signals can be included in the admin namespace only.
+type ItemInclude struct {
+	Organizations []Organization `json:"organizations,omitempty"`
+	Signals       []Signal       `json:"signals,omitempty"`
+}
 
 // ItemSave describe the save view for an item.
 type ItemSave struct {

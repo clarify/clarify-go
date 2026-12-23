@@ -30,8 +30,8 @@ import (
 )
 
 const (
-	methodPublishSignals = "admin.publishSignals"
-	methodSelectSignals  = "admin.selectSignals"
+	methodPublishSignals = "admin.signals.publish"
+	methodSelectSignals  = "admin.signals.select"
 )
 
 // rpcParams holds the request parameters that the tests inspect.

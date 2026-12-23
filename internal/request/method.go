@@ -1,4 +1,4 @@
-// Copyright 2022-2023 Searis AS
+// Copyright 2022-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,6 +16,7 @@ package request
 
 import (
 	"context"
+	"slices"
 
 	"github.com/clarify/clarify-go/jsonrpc"
 )
@@ -45,6 +46,13 @@ type Request[R any] struct {
 	baseParams []jsonrpc.Param
 
 	h jsonrpc.Handler
+}
+
+// With returns a request that includes the additional parameters. A parameter
+// replaces earlier parameters with the same name.
+func (req Request[R]) With(params ...jsonrpc.Param) Request[R] {
+	req.baseParams = slices.Concat(req.baseParams, params)
+	return req
 }
 
 // Do performs the request against the server and returns the result.

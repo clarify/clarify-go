@@ -1,4 +1,4 @@
-// Copyright 2024 Searis AS
+// Copyright 2024-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -68,7 +68,7 @@ func TestSelectSignal(t *testing.T) {
 }
 
 func selectSignals(ctx context.Context, client *clarify.Client, integration string, signals fields.ResourceQuery) (*clarify.SelectSignalsResult, error) {
-	result, err := client.Admin().SelectSignals(integration, signals).Do(ctx)
+	result, err := client.Admin().Signals.Select(integration, signals).Include("item", "integration").Do(ctx)
 
 	return result, err
 }

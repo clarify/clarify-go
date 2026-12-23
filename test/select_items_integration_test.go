@@ -1,4 +1,4 @@
-// Copyright 2024 Searis AS
+// Copyright 2024-2026 Searis AS
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -69,7 +69,7 @@ func TestSelectItems(t *testing.T) {
 }
 
 func selectItems(ctx context.Context, client *clarify.Client, items fields.ResourceQuery) (*clarify.SelectItemsResult, error) {
-	result, err := client.Clarify().SelectItems(items).Do(ctx)
+	result, err := client.Clarify().Items.Select(items).Do(ctx)
 
 	return result, err
 }
