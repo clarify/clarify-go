@@ -105,11 +105,14 @@ func mustPrintJSON[v any](t *testing.T, a v) {
 	}
 }
 
-// annotationQuery builds a filter for test resources based on a known annotation.
+// annotationFilter builds a filter for test resources based on a known annotation.
+func annotationFilter(prefix string) fields.ResourceFilter {
+	return fields.And(fields.CompareField("annotations."+prefix+AnnotationKey, fields.Equal(AnnotationValue)))
+}
+
+// annotationQuery builds a query for test resources based on a known annotation.
 func annotationQuery(prefix string) fields.ResourceQuery {
-	return fields.Query().
-		Where(fields.Comparisons{"annotations." + prefix + AnnotationKey: fields.Equal(AnnotationValue)}).
-		Limit(10)
+	return fields.Query().Where(annotationFilter(prefix)).Limit(10)
 }
 
 // onlyError wraps a function that returns a result and error,
