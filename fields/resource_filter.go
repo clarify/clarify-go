@@ -97,6 +97,12 @@ func FilterAll() ResourceFilter {
 	return ResourceFilter{}
 }
 
+// IsZero reports whether the filter is empty. An empty filter matches all
+// resources.
+func (f ResourceFilter) IsZero() bool {
+	return f.matchAll()
+}
+
 // matchAll return true if the filter matches all resources. A.k.a. the
 // filter is empty.
 func (f ResourceFilter) matchAll() bool {

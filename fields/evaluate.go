@@ -146,6 +146,7 @@ func (m *GroupAggregation) UnmarshalText(data []byte) error {
 	return nil
 }
 
+// EvaluateItem describes how to aggregate data from a single item.
 type EvaluateItem struct {
 	Alias           string          `json:"alias,omitempty"`
 	ID              string          `json:"id,omitempty"`
@@ -153,69 +154,94 @@ type EvaluateItem struct {
 	State           int             `json:"state"`
 	Lead            int             `json:"lead,omitempty"`
 	Lag             int             `json:"lag,omitempty"`
+
+	// EngUnit overrides the engineering unit of the item. The unit is used by
+	// formulas that read a series as a duration.
+	EngUnit string `json:"engUnit,omitempty"`
 }
 
+// EvaluateGroup describes how to aggregate data from a group of items.
 type EvaluateGroup struct {
-	Alias            string           `json:"alias,omitempty"`
-	Query            ResourceQuery    `json:"query,omitempty"`
+	Alias string `json:"alias,omitempty"`
+
+	// Filter describes which items to include in the group. An empty filter
+	// matches all items. The server returns an error if a request matches more
+	// than 50 different items.
+	Filter ResourceFilter `json:"filter"`
+
+	// Query describes which items to include in the group. A request with a
+	// query uses the API version from before v1.2, and cannot be combined with
+	// Filter or EngUnit.
+	//
+	// Deprecated: Use Filter. Query only works as long as the server supports
+	// the API version from before v1.2.
+	Query ResourceQuery `json:"query"`
+
 	TimeAggregation  TimeAggregation  `json:"timeAggregation,omitempty"`
 	GroupAggregation GroupAggregation `json:"groupAggregation,omitempty"`
 	State            int              `json:"state"`
 	Lead             int              `json:"lead,omitempty"`
 	Lag              int              `json:"lag,omitempty"`
+
+	// EngUnit overrides the engineering unit of the items. The default is the
+	// unit of the items when all of them have the same unit.
+	EngUnit string `json:"engUnit,omitempty"`
 }
 
-var _ json.Marshaler = EvaluateItem{}
+var (
+	_ json.Marshaler = EvaluateItem{}
+	_ json.Marshaler = EvaluateGroup{}
+)
 
 func (ei EvaluateItem) MarshalJSON() ([]byte, error) {
-	var v any
-	switch ei.TimeAggregation {
-	case TimeAggregationSeconds, TimeAggregationPercent, TimeAggregationRate:
-		type encType EvaluateItem
+	type encType EvaluateItem
 
-		v = encType(ei)
-	default:
-		type encType struct {
-			Alias           string          `json:"alias,omitempty"`
-			ID              string          `json:"id,omitempty"`
-			TimeAggregation TimeAggregation `json:"timeAggregation,omitempty"`
-			State           int             `json:"-"`
-			Lead            int             `json:"lead,omitempty"`
-			Lag             int             `json:"lag,omitempty"`
-		}
-
-		v = encType(ei)
-	}
-
-	return json.Marshal(v)
+	return json.Marshal(struct {
+		encType
+		State *int `json:"state,omitempty"`
+	}{
+		encType: encType(ei),
+		State:   encodeState(ei.TimeAggregation, ei.State),
+	})
 }
 
 func (eg EvaluateGroup) MarshalJSON() ([]byte, error) {
-	var v any
+	type encType EvaluateGroup
 
-	switch eg.TimeAggregation {
-	case TimeAggregationSeconds, TimeAggregationPercent, TimeAggregationRate:
-		type encType EvaluateGroup
-
-		v = encType(eg)
-	default:
-		type encType struct {
-			Alias            string           `json:"alias,omitempty"`
-			Query            ResourceQuery    `json:"query,omitempty"`
-			TimeAggregation  TimeAggregation  `json:"timeAggregation,omitempty"`
-			GroupAggregation GroupAggregation `json:"groupAggregation,omitempty"`
-			State            int              `json:"-"`
-			Lead             int              `json:"lead,omitempty"`
-			Lag              int              `json:"lag,omitempty"`
-		}
-
-		v = encType(eg)
+	v := struct {
+		encType
+		Filter *ResourceFilter `json:"filter,omitempty"`
+		Query  *ResourceQuery  `json:"query,omitempty"`
+		State  *int            `json:"state,omitempty"`
+	}{
+		encType: encType(eg),
+		State:   encodeState(eg.TimeAggregation, eg.State),
 	}
-
+	if !eg.Query.IsZero() {
+		v.Query = &eg.Query
+	}
+	if eg.Query.IsZero() || !eg.Filter.IsZero() {
+		v.Filter = &eg.Filter
+	}
 	return json.Marshal(v)
 }
 
+// encodeState returns the state for the methods that use it, or nil.
+func encodeState(m TimeAggregation, state int) *int {
+	switch m {
+	case TimeAggregationSeconds, TimeAggregationPercent, TimeAggregationRate:
+		return &state
+	default:
+		return nil
+	}
+}
+
+// Calculation describes a formula that can use items, groups and previous
+// calculations.
 type Calculation struct {
 	Alias   string `json:"alias"`
 	Formula string `json:"formula"`
+
+	// EngUnit overrides the engineering unit of the result.
+	EngUnit string `json:"engUnit,omitempty"`
 }

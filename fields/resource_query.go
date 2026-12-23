@@ -48,6 +48,12 @@ func Query() ResourceQuery {
 	}
 }
 
+// IsZero reports whether the query is equal to the result of Query without
+// arguments.
+func (q ResourceQuery) IsZero() bool {
+	return !q.limitSet && q.query.Filter.IsZero() && len(q.query.Sort) == 0 && q.query.Skip == 0 && !q.query.Total
+}
+
 func (q *ResourceQuery) UnmarshalJSON(data []byte) error {
 	q.limitSet = true
 	q.query = resourceQuery{Limit: defaultQueryLimit}
