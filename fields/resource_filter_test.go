@@ -50,4 +50,8 @@ func TestFilter(t *testing.T) {
 		fields.Or(fields.FilterAll(), fields.CompareField("id", fields.Equal("a"))),
 		`{}`, // Optimized to empty query (match all).
 	))
+	t.Run(`fields.Or(fields.Field("id",fields.Equal("a")),fields.Field("name",fields.Equal("b")))`, testStringer(
+		fields.Or(fields.CompareField("id", fields.Equal("a")), fields.CompareField("name", fields.Equal("b"))),
+		`{"$or":[{"id":{"$in":["a"]}},{"name":{"$in":["b"]}}]}`,
+	))
 }

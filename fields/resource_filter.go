@@ -128,7 +128,7 @@ func (f ResourceFilter) MarshalJSON() ([]byte, error) {
 		m["$and"] = j
 	}
 	if len(f.or) > 0 {
-		j, err := json.Marshal(f.and)
+		j, err := json.Marshal(f.or)
 		if err != nil {
 			return nil, fmt.Errorf("$or: %v", err)
 		}
