@@ -33,7 +33,7 @@ func main() {
 		Where(fields.TimeRange(t1, t2)).
 		RollupDuration(time.Hour, time.Monday)
 
-	// Fetch an item for use in evaluate.
+	// Fetch items for use in evaluate.
 	selection, err := client.Clarify().SelectItems(query).Do(ctx)
 	if err != nil {
 		panic(err)
@@ -41,8 +41,12 @@ func main() {
 	if len(selection.Data) == 0 {
 		panic("this example require your organization to expose at least one item")
 	}
+	ids := make([]string, 0, len(selection.Data))
+	for _, item := range selection.Data {
+		ids = append(ids, item.ID)
+	}
 	items := []fields.EvaluateItem{
-		{Alias: "i1", ID: selection.Data[0].ID, TimeAggregation: fields.TimeAggregationAvg},
+		{Alias: "i1", ID: ids[0], TimeAggregation: fields.TimeAggregationAvg},
 	}
 	calculations := []fields.Calculation{
 		{Alias: "c1", Formula: "sin(g1)"},
@@ -50,7 +54,7 @@ func main() {
 		{Alias: "c3", Formula: "max(c1,c2)"},
 	}
 	groups := []fields.EvaluateGroup{
-		{Alias: "g1", Query: query, TimeAggregation: fields.TimeAggregationAvg, GroupAggregation: fields.GroupAggregationAvg},
+		{Alias: "g1", Filter: fields.And(fields.CompareField("id", fields.In(ids...))), TimeAggregation: fields.TimeAggregationAvg, GroupAggregation: fields.GroupAggregationAvg},
 	}
 
 	result, err := client.Clarify().Evaluate(data).

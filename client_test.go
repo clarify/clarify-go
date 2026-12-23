@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/clarify/clarify-go"
@@ -143,6 +144,8 @@ func (h *recordHandler) Do(ctx context.Context, req jsonrpc.Request, result any)
 func TestRequests(t *testing.T) {
 	const (
 		arrayFormat = `"format":{"dataAsArray":true,"groupIncludedByType":true}`
+		dataFormat  = `"format":{"dataAsArray":false,"groupIncludedByType":true}`
+		data        = `"data":{"filter":{"series":{},"times":{"$gte":"0001-01-01T00:00:00Z","$lt":"0001-01-01T00:00:00Z"}}}`
 		query       = `"query":{"filter":{},"limit":10,"skip":0,"total":false}`
 	)
 	ctx := context.Background()
@@ -151,13 +154,17 @@ func TestRequests(t *testing.T) {
 	items := map[string]views.ItemSave{}
 
 	type testCase struct {
-		method string
-		params string
+		version string // Default: 1.2.
+		method  string
+		params  string
 		// do holds one function per name for the same request.
 		do map[string]func(c *clarify.Client) error
 	}
 
 	test := func(tc testCase) func(t *testing.T) {
+		if tc.version == "" {
+			tc.version = "1.2"
+		}
 		return func(t *testing.T) {
 			var want map[string]any
 			if err := json.Unmarshal([]byte(tc.params), &want); err != nil {
@@ -171,8 +178,8 @@ func TestRequests(t *testing.T) {
 				if h.req.Method != tc.method {
 					t.Errorf("%s: unexpected method:\n got: %s\nwant: %s", name, h.req.Method, tc.method)
 				}
-				if got, want := h.req.APIVersion, "1.2"; got != want {
-					t.Errorf("%s: unexpected API version:\n got: %s\nwant: %s", name, got, want)
+				if h.req.APIVersion != tc.version {
+					t.Errorf("%s: unexpected API version:\n got: %s\nwant: %s", name, h.req.APIVersion, tc.version)
 				}
 				data, err := json.Marshal(h.req.Params)
 				if err != nil {
@@ -325,13 +332,107 @@ func TestRequests(t *testing.T) {
 	}))
 	t.Run("data frame", test(testCase{
 		method: "clarify.dataFrame",
-		params: `{"include":["item"],` + query + `,"data":{"filter":{"series":{},"times":` +
-			`{"$gte":"0001-01-01T00:00:00Z","$lt":"0001-01-01T00:00:00Z"}}},"format":{"dataAsArray":false,"groupIncludedByType":true}}`,
+		params: `{"include":["item"],` + query + `,` + data + `,` + dataFormat + `}`,
 		do: map[string]func(c *clarify.Client) error{
 			"Clarify.DataFrame": func(c *clarify.Client) error {
 				_, err := c.Clarify().DataFrame(q, fields.Data()).Include("item").Do(ctx)
 				return err
 			},
 		},
+	}))
+	t.Run("evaluate", test(testCase{
+		method: "clarify.evaluate",
+		params: `{"include":["items"],"items":[{"alias":"i1","id":"a","engUnit":"s"}],` +
+			`"groups":[{"alias":"g1","filter":{"id":{"$in":["a"]}}}],` +
+			`"calculations":[{"alias":"c1","formula":"i1+g1"}],` + data + `,` + dataFormat + `}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Clarify.Evaluate": func(c *clarify.Client) error {
+				_, err := c.Clarify().Evaluate(fields.Data()).
+					Items(fields.EvaluateItem{Alias: "i1", ID: "a", EngUnit: "s"}).
+					Groups(fields.EvaluateGroup{Alias: "g1", Filter: fields.And(fields.CompareField("id", fields.Equal("a")))}).
+					Calculations(fields.Calculation{Alias: "c1", Formula: "i1+g1"}).
+					Include("items").
+					Do(ctx)
+				return err
+			},
+		},
+	}))
+	t.Run("evaluate with group query", test(testCase{
+		version: "1.2alpha1",
+		method:  "clarify.evaluate",
+		params: `{"include":[],"items":[{"alias":"i1","id":"a"}],` +
+			`"groups":[{"alias":"g1",` + query + `}],"calculations":[],` + data + `,` + dataFormat + `}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Clarify.Evaluate": func(c *clarify.Client) error {
+				_, err := c.Clarify().Evaluate(fields.Data()).
+					Items(fields.EvaluateItem{Alias: "i1", ID: "a"}).
+					Groups(fields.EvaluateGroup{Alias: "g1", Query: q}).
+					Calculations().
+					Do(ctx)
+				return err
+			},
+		},
+	}))
+	matchAll := func(g0 fields.EvaluateGroup) func(c *clarify.Client) error {
+		return func(c *clarify.Client) error {
+			_, err := c.Clarify().Evaluate(fields.Data()).Groups(g0, fields.EvaluateGroup{Alias: "g1", Query: q}).Do(ctx)
+			return err
+		}
+	}
+	t.Run("evaluate with match-all group and group query", test(testCase{
+		version: "1.2alpha1",
+		method:  "clarify.evaluate",
+		params: `{"include":[],"items":null,"groups":[` +
+			`{"alias":"g0","query":{"filter":{},"limit":50,"skip":0,"total":false}},{"alias":"g1",` + query + `}` +
+			`],"calculations":null,` + data + `,` + dataFormat + `}`,
+		do: map[string]func(c *clarify.Client) error{
+			"Query":  matchAll(fields.EvaluateGroup{Alias: "g0", Query: fields.Query()}),
+			"Filter": matchAll(fields.EvaluateGroup{Alias: "g0", Filter: fields.FilterAll()}),
+		},
+	}))
+}
+
+func TestEvaluateMixedVersions(t *testing.T) {
+	filter := fields.And(fields.CompareField("id", fields.Equal("a")))
+	base := func(c *clarify.Client) clarify.EvaluateRequest {
+		return c.Clarify().Evaluate(fields.Data()).Groups(
+			fields.EvaluateGroup{Alias: "g0"},
+			fields.EvaluateGroup{Alias: "g1", Query: fields.Query().Where(filter)},
+		)
+	}
+
+	test := func(extend func(clarify.EvaluateRequest) clarify.EvaluateRequest) func(t *testing.T) {
+		return func(t *testing.T) {
+			var h recordHandler
+			res, err := extend(base(clarify.NewClient("c1", &h))).Do(context.Background())
+			if !errors.Is(err, clarify.ErrBadRequest) {
+				t.Errorf("Unexpected error:\n got: %v\nwant: %v", err, clarify.ErrBadRequest)
+			}
+			if want := "groups[1].Query is deprecated"; err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("Unexpected error text:\n got: %v\nwant: %s", err, want)
+			}
+			if res != nil {
+				t.Errorf("Expected no result, got: %+v", res)
+			}
+			if h.req.Method != "" {
+				t.Errorf("Expected no request, got: %+v", h.req)
+			}
+		}
+	}
+
+	t.Run("same group", test(func(req clarify.EvaluateRequest) clarify.EvaluateRequest {
+		return req.Groups(fields.EvaluateGroup{Alias: "g2", Query: fields.Query().Where(filter), Filter: filter})
+	}))
+	t.Run("other group", test(func(req clarify.EvaluateRequest) clarify.EvaluateRequest {
+		return req.Groups(fields.EvaluateGroup{Alias: "g2", Filter: filter})
+	}))
+	t.Run("group engUnit", test(func(req clarify.EvaluateRequest) clarify.EvaluateRequest {
+		return req.Groups(fields.EvaluateGroup{Alias: "g2", Query: fields.Query().Where(filter), EngUnit: "s"})
+	}))
+	t.Run("item engUnit", test(func(req clarify.EvaluateRequest) clarify.EvaluateRequest {
+		return req.Items(fields.EvaluateItem{Alias: "i1", ID: "a", EngUnit: "s"})
+	}))
+	t.Run("calculation engUnit", test(func(req clarify.EvaluateRequest) clarify.EvaluateRequest {
+		return req.Calculations(fields.Calculation{Alias: "c1", Formula: "g1", EngUnit: "s"})
 	}))
 }

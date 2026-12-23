@@ -16,6 +16,8 @@ package clarify
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
 	"github.com/clarify/clarify-go/fields"
 	"github.com/clarify/clarify-go/internal/request"
@@ -24,8 +26,11 @@ import (
 )
 
 const (
-	apiVersion             = "1.2"
-	apiVersionExperimental = "1.2alpha1"
+	apiVersion = "1.2"
+
+	// apiVersionGroupQuery is the last API version where evaluate groups have a
+	// query and not a filter.
+	apiVersionGroupQuery = "1.2alpha1"
 
 	paramCalculations   jsonrpc.ParamName = "calculations"
 	paramCreateOnly     jsonrpc.ParamName = "createOnly"
@@ -627,6 +632,10 @@ func (er EvaluateRequest) Include(relationships ...string) EvaluateRequest {
 	return er
 }
 
+// Format sets the result format.
+//
+// Deprecated: The format is set by Do, and issues are returned as an
+// ErrPartialResult error.
 func (er EvaluateRequest) Format(format views.SelectionFormat) EvaluateRequest {
 	er.format = format
 
@@ -637,21 +646,53 @@ func (er EvaluateRequest) Format(format views.SelectionFormat) EvaluateRequest {
 // server reports issues, the partial result is returned together with an
 // ErrPartialResult error.
 func (er EvaluateRequest) Do(ctx context.Context) (*EvaluateResult, error) {
+	method, err := er.method()
+	if err != nil {
+		return nil, err
+	}
+
+	groups := er.groups
+	if method == methodEvaluateGroupQuery {
+		// This version has no group filter. A group without a query matches all
+		// items, so send the default query.
+		groups = slices.Clone(groups)
+		for i, g := range groups {
+			groups[i].Query = g.Query.Limit(g.Query.GetLimit())
+		}
+	}
+
 	// EvaluateResult can only decode this format.
 	format := er.format
 	format.DataAsArray = false
 	format.GroupIncludedByType = true
 	format.FlattenResourceFields = false
 
-	r := methodEvaluate.NewRequest(er.h,
+	r := method.NewRequest(er.h,
 		paramData.Value(er.data),
 		paramItems.Value(er.items),
-		paramGroups.Value(er.groups),
+		paramGroups.Value(groups),
 		paramCalculations.Value(er.calculations),
 		paramFormat.Value(format)).
 		Include(er.relationships...)
 
 	return checkIssues(r.Do(ctx))
+}
+
+// method returns the method for the API version that the groups need. API v1.2
+// rejects a group query, and the version before it rejects a group filter and
+// engUnit. A request with both would fail in each version, so return an error
+// that tells what to use.
+func (er EvaluateRequest) method() (request.RelationalMethod[EvaluateResult], error) {
+	i := slices.IndexFunc(er.groups, func(g fields.EvaluateGroup) bool { return !g.Query.IsZero() })
+	if i < 0 {
+		return methodEvaluate, nil
+	}
+	if slices.ContainsFunc(er.groups, func(g fields.EvaluateGroup) bool { return !g.Filter.IsZero() || g.EngUnit != "" }) ||
+		slices.ContainsFunc(er.items, func(item fields.EvaluateItem) bool { return item.EngUnit != "" }) ||
+		slices.ContainsFunc(er.calculations, func(c fields.Calculation) bool { return c.EngUnit != "" }) {
+		return methodEvaluate, fmt.Errorf("%w: groups[%d].Query is deprecated and cannot be combined with Filter or EngUnit, use Filter instead", ErrBadRequest, i)
+	}
+	return methodEvaluateGroupQuery, nil
 }
 
 // EvaluateRequest describe an initialized clarify.evaluate RPC request with
@@ -670,6 +711,11 @@ type EvaluateRequest struct {
 type EvaluateResult = views.Selection[views.DataFrame, views.DataFrameInclude]
 
 var methodEvaluate = request.RelationalMethod[EvaluateResult]{
-	APIVersion: apiVersionExperimental,
+	APIVersion: apiVersion,
+	Method:     "clarify.evaluate",
+}
+
+var methodEvaluateGroupQuery = request.RelationalMethod[EvaluateResult]{
+	APIVersion: apiVersionGroupQuery,
 	Method:     "clarify.evaluate",
 }
